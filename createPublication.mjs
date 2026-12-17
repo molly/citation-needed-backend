@@ -4,13 +4,36 @@
 //
 // Safe to re-run. The lexicon requires TID record keys, so instead of a fixed rkey this looks for an
 // existing publication record with the site's URL and updates it in place. Name and description come
-// from Ghost's site settings. Fields set some other way (an icon, a theme) are kept.
+// from Ghost's site settings, and the icon is Ghost's site icon (Settings → Design → Brand → Publication
+// icon). Fields set some other way (e.g. a theme) are kept.
 
 import { AtUri } from "@atproto/api";
 import { adminApi, SITE_URL } from "./ghostAdmin.js";
 import standardSite from "./standardSite.js";
 
 const { PUBLICATION_COLLECTION, withAgent } = standardSite;
+
+// Limit from the site.standard.publication lexicon
+const MAX_ICON_BYTES = 1000000;
+
+// Downloads the icon and uploads it to the PDS as a blob, returning the blob reference for the record
+async function uploadIcon(agent, url) {
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Couldn't download the site icon ${url}: HTTP ${res.status}`);
+  }
+  const mimeType = res.headers.get("content-type")?.split(";")[0].trim();
+  if (!mimeType?.startsWith("image/")) {
+    throw new Error(`Site icon ${url} isn't an image (content type ${mimeType})`);
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length >= MAX_ICON_BYTES) {
+    throw new Error(`Site icon ${url} is ${bytes.length} bytes; the publication icon must be under 1MB`);
+  }
+  const { data } = await agent.uploadBlob(bytes, { encoding: mimeType });
+  console.log(`Uploaded icon from ${url} (${mimeType}, ${bytes.length} bytes).`);
+  return data.blob;
+}
 
 const site = await adminApi.site.read();
 const record = {
@@ -22,6 +45,12 @@ const record = {
 
 const uri = await withAgent(async (agent) => {
   const repo = agent.session.did;
+
+  if (site.icon) {
+    record.icon = await uploadIcon(agent, site.icon);
+  } else {
+    console.log("Ghost has no site icon set; the publication will have no icon.");
+  }
 
   const existing = [];
   let cursor;

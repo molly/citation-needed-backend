@@ -36,7 +36,7 @@ Writing the tag changes the post's `updated_at`. If the editor is still open aft
 ### Setup
 
 1. Create an app password for the Bluesky account (Settings → Privacy and security → App passwords). Set `atprotoService`, `atprotoIdentifier`, and `atprotoAppPassword` in `config.js`.
-2. Run `node createPublication.mjs`. It creates the publication record (name and description come from Ghost's settings) and prints its AT-URI. It's safe to re-run: if the record already exists, it's updated in place. Put the printed URI in `config.js` as `standardSitePublicationUri`.
+2. Run `node createPublication.mjs`. It creates the publication record and prints its AT-URI. The name, description and icon come from Ghost's settings; the icon is the publication icon (Settings → Design → Brand), which must be under 1MB and should be square, at least 256×256. It's safe to re-run: if the record already exists, it's updated in place. Put the printed URI in `config.js` as `standardSitePublicationUri`.
 3. Add the verification file to the nginx server block for `www.citationneeded.news` (the script prints this with the real URI):
    ```nginx
    location = /.well-known/site.standard.publication {
