@@ -5,13 +5,29 @@
 // Safe to re-run. The lexicon requires TID record keys, so instead of a fixed rkey this looks for an
 // existing publication record with the site's URL and updates it in place. Name and description come
 // from Ghost's site settings, and the icon is Ghost's site icon (Settings → Design → Brand → Publication
-// icon). Fields set some other way (e.g. a theme) are kept.
+// icon). The theme's accent is Ghost's accent color; its other colors match the site theme's light
+// mode. Fields set some other way are kept.
 
 import { AtUri } from "@atproto/api";
 import { adminApi, SITE_URL } from "./ghostAdmin.js";
 import standardSite from "./standardSite.js";
 
 const { PUBLICATION_COLLECTION, withAgent } = standardSite;
+
+// From the theme's light mode (assets/built/screen.css): page background, body text, and button text
+const BACKGROUND = "#ffffff";
+const FOREGROUND = "#15171a";
+const ACCENT_FOREGROUND = "#ffffff";
+
+// "#0645AD" -> a site.standard.theme.color#rgb object
+function rgb(hex) {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!match) {
+    throw new Error(`Expected a #rrggbb color, got ${hex}`);
+  }
+  const [r, g, b] = match.slice(1).map((pair) => parseInt(pair, 16));
+  return { $type: "site.standard.theme.color#rgb", r, g, b };
+}
 
 // Limit from the site.standard.publication lexicon
 const MAX_ICON_BYTES = 1000000;
@@ -41,6 +57,13 @@ const record = {
   url: SITE_URL,
   name: site.title,
   ...(site.description ? { description: site.description } : {}),
+  basicTheme: {
+    $type: "site.standard.theme.basic",
+    background: rgb(BACKGROUND),
+    foreground: rgb(FOREGROUND),
+    accent: rgb(site.accent_color),
+    accentForeground: rgb(ACCENT_FOREGROUND),
+  },
 };
 
 const uri = await withAgent(async (agent) => {
