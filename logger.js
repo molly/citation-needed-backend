@@ -27,7 +27,8 @@ const httpLogFormatter = ({ req, ...rest }) => {
       req: {
         headers: req.headers,
         method: req.method,
-        body: req.body,
+        // Raw-body routes (Stripe, Ghost) have a Buffer here until parsed
+        body: Buffer.isBuffer(req.body) ? req.body.toString("utf8") : req.body,
         params: req.params,
         query: req.query,
       },

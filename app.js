@@ -1,6 +1,8 @@
 const { logger, httpLogFormatter } = require("./logger");
-const { validateGhostWebhook } = require("./auth");
+const { ghostWebhook } = require("./auth");
 const { formatCurrency, getHumanTime, getDaysUntilRenewal } = require("./helpers");
+const { syncPost } = require("./standardSite");
+const { createKeyedQueue } = require("./keyedQueue");
 const { mailgunApiKey, stripeWebhookSecret, stripeLiveSecretKey } = require("./config");
 
 const express = require("express");
@@ -17,9 +19,37 @@ app.get("/api", (_, res) => {
   res.sendStatus(200);
 });
 
-app.post("/api", validateGhostWebhook, (_, res) => {
+app.post("/api", ghostWebhook, (_, res) => {
   // Dummy endpoint to test webhook validation
   res.sendStatus(200);
+});
+
+// Webhooks for the same post are processed one at a time, in the order they arrive
+const postSyncQueue = createKeyedQueue();
+
+// Receives Ghost's post.published, post.published.edited, post.unpublished, and post.deleted webhooks
+// and syncs the post's standard.site record. Ghost doesn't say which event fired, but it doesn't need
+// to: syncPost reconciles against the post's current state. For post.deleted, `current` is empty and
+// the last known code injection comes from `previous`.
+//
+// Replies before syncing: Ghost times webhooks out after a couple of seconds and then retries, which
+// would only cause duplicate work. Failures are logged; the next edit or a backfill run repairs them.
+app.post("/api/ghostPost", ghostWebhook, (req, res) => {
+  const { current = {}, previous = {} } = req.body?.post ?? {};
+  const postId = current.id || previous.id;
+  if (!postId) {
+    logger.error({ message: "400: Ghost post webhook without a post ID", data: httpLogFormatter({ req }) });
+    return res.status(400).send({ message: "Expected a Ghost post webhook payload" });
+  }
+
+  res.sendStatus(200);
+  const lastKnownCodeinjectionHead = previous.codeinjection_head ?? current.codeinjection_head;
+  postSyncQueue
+    .run(postId, () => syncPost(postId, { lastKnownCodeinjectionHead }))
+    .catch((error) => {
+      console.error(error);
+      logger.error({ message: "Failed to sync post to standard.site", data: { postId, error } });
+    });
 });
 
 const processUpcomingInvoiceWebhook = async (event) => {
@@ -100,4 +130,4 @@ app.post("/api/stripeWebhook", express.raw({ type: "application/json" }), async 
   }
 });
 
-module.exports = { app, processUpcomingInvoiceWebhook };
+module.exports = { app, processUpcomingInvoiceWebhook, postSyncQueue };
